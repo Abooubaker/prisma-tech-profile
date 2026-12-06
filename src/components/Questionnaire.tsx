@@ -25,6 +25,30 @@ import {
 } from '../data/profileData';
 import { WordsPullUpMultiStyle } from './WordsPullUpMultiStyle';
 
+const SUBMIT_URL = (import.meta.env.VITE_SUBMIT_URL as string | undefined)?.trim();
+
+async function submitToSheet(submission: Submission) {
+  if (!SUBMIT_URL) return { ok: false as const, skipped: true as const };
+  const payload = {
+    ...submission,
+    interestSummary: INT.filter((q) => submission.int[q.id] !== undefined && submission.int[q.id] < 2).map(
+      (q) => q.q.replace('هل عندك اهتمام ب', '').replace('؟', '')
+    ),
+    skillTags: getSkillTags(submission.sk),
+    experienceSummary: submission.exps.map(
+      (x) => `${x.n || '—'} (${x.y || '—'}) - ${x.r || '—'}`
+    ),
+  };
+  // text/plain avoids CORS preflight for Google Apps Script web apps.
+  await fetch(SUBMIT_URL, {
+    method: 'POST',
+    mode: 'no-cors',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload),
+  });
+  return { ok: true as const, skipped: false as const };
+}
+
 interface QuestionnaireProps {
   onOpenAdmin: () => void;
 }
@@ -35,6 +59,8 @@ export function Questionnaire({ onOpenAdmin }: QuestionnaireProps) {
   );
   const [errors, setErrors] = useState<string[]>([]);
   const [done, setDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitNote, setSubmitNote] = useState<string | null>(null);
 
   const saveDraft = (next: DraftProfile) => {
     setDraft(next);
@@ -147,7 +173,9 @@ export function Questionnaire({ onOpenAdmin }: QuestionnaireProps) {
     saveDraft({ ...draft, step: nextStep });
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    setSubmitNote(null);
     const current = getSubmissions();
     const cleanedSkills = Object.fromEntries(
       Object.entries(draft.sk).filter(([, k]) => k.l >= 0)
@@ -165,8 +193,20 @@ export function Questionnaire({ onOpenAdmin }: QuestionnaireProps) {
       admin: { status: 0, notes: [], assign: '' },
     };
     storage.set('ta_subs', [...current, submission]);
-    saveDraft(freshDraft());
-    setDone(true);
+    try {
+      const res = await submitToSheet(submission);
+      if (res.skipped) {
+        setSubmitNote('تم الحفظ محلياً. لربط Google Sheet أضف VITE_SUBMIT_URL.');
+      } else {
+        setSubmitNote('تم إرسال الملف وحفظه في Google Sheet.');
+      }
+    } catch {
+      setSubmitNote('تم الحفظ محلياً، لكن تعذر الإرسال إلى Google Sheet.');
+    } finally {
+      saveDraft(freshDraft());
+      setSubmitting(false);
+      setDone(true);
+    }
   };
 
   const seenSkillIds = new Set<string>();
@@ -228,9 +268,13 @@ export function Questionnaire({ onOpenAdmin }: QuestionnaireProps) {
               <p className="mt-2 text-sm text-gray-400">
                 شكراً لمشاركتنا خبراتك واهتماماتك.
               </p>
+              {submitNote && <p className="mt-3 text-xs text-primary/80">{submitNote}</p>}
               <button
                 type="button"
-                onClick={() => setDone(false)}
+                onClick={() => {
+                  setDone(false);
+                  setSubmitNote(null);
+                }}
                 className="mt-8 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-medium text-black transition hover:opacity-90"
               >
                 ملف جديد
@@ -1009,9 +1053,10 @@ export function Questionnaire({ onOpenAdmin }: QuestionnaireProps) {
                   <button
                     type="button"
                     onClick={handleSubmit}
-                    className="group inline-flex items-center gap-2 rounded-full bg-primary py-1.5 pl-2 pr-5 text-sm font-medium text-black transition-all duration-300 hover:gap-3 sm:text-base"
+                    disabled={submitting}
+                    className="group inline-flex items-center gap-2 rounded-full bg-primary py-1.5 pl-2 pr-5 text-sm font-medium text-black transition-all duration-300 hover:gap-3 disabled:cursor-not-allowed disabled:opacity-70 sm:text-base"
                   >
-                    <span>إرسال الملف التقني</span>
+                    <span>{submitting ? 'جارٍ الإرسال...' : 'إرسال الملف التقني'}</span>
                     <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black text-[#E1E0CC] transition-transform duration-300 group-hover:scale-110">
                       <Check className="h-4 w-4" />
                     </span>
