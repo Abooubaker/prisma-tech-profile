@@ -1,10 +1,12 @@
 import { useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
+import type { CSSProperties } from 'react';
+import type { MotionStyle } from 'framer-motion';
 
 export interface TextSegment {
   text: string;
   className?: string;
-  style?: React.CSSProperties;
+  style?: MotionStyle;
 }
 
 interface WordsPullUpMultiStyleProps {
@@ -22,7 +24,7 @@ export function WordsPullUpMultiStyle({
   const words: Array<{
     word: string;
     className?: string;
-    style?: React.CSSProperties;
+    style?: MotionStyle;
   }> = [];
 
   segments.forEach((segment) => {
